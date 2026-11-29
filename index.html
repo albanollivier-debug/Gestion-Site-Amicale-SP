@@ -96,6 +96,13 @@ tr.pp td:nth-child(2){padding-left:24px}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 .toast.on{opacity:1}
 .pset td input[type=text]{width:100%;min-width:12em}
+.piv{border:1px solid var(--line);border-radius:10px;padding:12px;margin:6px 0 14px;background:var(--panel)}
+.piv .ctrl{margin-bottom:10px}
+.piv table{background:var(--bg);border-radius:6px}
+.piv td.num b{font-size:15px}
+.piv tfoot td{font-weight:800;border-top:1px solid var(--ink)}
+.piv .pct{color:var(--mute);font-size:12px;margin-left:4px}
+.nb{font-size:12px;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}input[type=search]{min-width:0;width:100%}}
 </style>
@@ -148,7 +155,7 @@ tr.pp td:nth-child(2){padding-left:24px}
 
 <section id="v-import" hidden>
   <h2>Import de données</h2>
-  <p class="lede">Dépose les deux exports du site (fichiers .xlsx ou .csv). Les colonnes sont contrôlées selon l'onglet Paramétrage ; un import qui manque une colonne obligatoire est refusé et les données actuelles sont gardées.</p>
+  <p class="lede">Dépose les exports du site : les deux fichiers Excel, et les fiches individuelles en PDF pour récupérer les réponses aux questions (activités, goûter, repas…). Les colonnes sont contrôlées selon l'onglet Paramétrage ; un import qui manque une colonne obligatoire est refusé et les données actuelles sont gardées.</p>
   <div class="drops">
     <div class="drop" data-kind="general">
       <h3>Export général des dossiers</h3>
@@ -161,6 +168,12 @@ tr.pp td:nth-child(2){padding-left:24px}
       <label class="zone" for="fParticipant"><b>Déposer le fichier ici</b>ou cliquer pour choisir · une ligne par participant</label>
       <input type="file" id="fParticipant" accept=".xlsx,.xls,.csv" hidden>
       <div class="rep" id="rParticipant"></div>
+    </div>
+    <div class="drop" data-kind="pdf">
+      <h3>Fiches individuelles (PDF)</h3>
+      <label class="zone" for="fPdf"><b>Déposer un ou plusieurs PDF ici</b>ou cliquer pour choisir · « Export fiches individuelles dossiers »</label>
+      <input type="file" id="fPdf" accept=".pdf" multiple hidden>
+      <div class="rep" id="rPdf"></div>
     </div>
   </div>
   <div class="ctrl" style="margin-top:20px"><button class="ghost" id="resetData" type="button">Revenir aux exports du 29/11/2026</button></div>
@@ -175,6 +188,8 @@ tr.pp td:nth-child(2){padding-left:24px}
     <label class="f">Seuil de relance (jours)<input type="number" id="pOld" min="0" step="1"></label>
     <label class="f">Montant minimum à relancer (€)<input type="number" id="pMin" min="0" step="0.5"></label>
     <label class="f">Modèles de remboursement (versés par l'Amicale)<input type="text" id="pRemb"></label>
+    <label class="f">Tranches d'âge<input type="text" id="pAges"></label>
+    <label class="f">Liens comptés comme enfants<input type="text" id="pKids"></label>
     <label class="chk"><input type="checkbox" id="pZero">Masquer les prestations à 0 € dans le graphique</label>
   </div>
   <div id="pTables"></div>
@@ -183,12 +198,14 @@ tr.pp td:nth-child(2){padding-left:24px}
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script>
 {
 const COLS={
  general:[["n","N° dossier","nombre",1,""],["modele","Modèle","texte",1,""],["categorie","Catégorie","texte",0,""],["code","Code court prestation","texte",0,""],["libelle","Libellé prestation","texte",1,"Prestation"],["etat","Etat dossier","texte",1,"État dossier"],["date","Date dossier","date",1,""],["nom","Nom OD","texte",1,""],["prenom","Prénom OD","texte",1,""],["quantite","Quantite du dossier","nombre",0,"Quantité"],["inscrits","Nombre d'inscrits","nombre",1,"Inscrits"],["partOD","Part OD","nombre",0,""],["partCE","Part CE","nombre",0,""],["total","Montant total","nombre",1,""],["reste","Reste à payer","nombre",1,""],["regle","Montant réglé","nombre",1,"Réglé"],["mode","Mode de règlement","texte",0,""],["dateVal","Date de validation du dossier","date",0,""]],
  participant:[["n","N° dossier","nombre",1,""],["libelle","Libellé prestation","texte",1,""],["etat","Etat dossier","texte",0,""],["nomOD","Nom OD","texte",0,""],["prenomOD","Prénom OD","texte",0,""],["nomP","Nom participant","texte",1,""],["prenomP","Prénom participant","texte",1,""],["naissance","Date de naissance participant","date",0,""],["lien","Lien participant","texte",1,""],["age","Age participant","nombre",0,"Âge"],["tarif","Tarif/Article","texte",0,"Tarif"],["quantite","Quantité","nombre",0,""],["montant","Montant total","nombre",0,""]]};
-const DEF={cols:COLS,old:30,min:0.01,remb:"REMBOURSEMENT",zero:true};
+const DEF={cols:COLS,old:30,min:0.01,remb:"REMBOURSEMENT",zero:true,ages:"0-5, 6-10, 11-14, 15-18",kids:"Enfant",views:{}};
 const LBL={general:"Export général des dossiers",participant:"Export général par participant"};
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -197,8 +214,8 @@ const int=v=>new Intl.NumberFormat("fr-FR").format(v||0);
 const norm=s=>String(s??"").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim().toLowerCase();
 const fdate=s=>s?s.split("-").reverse().join("/"):"";
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let P=Object.assign(structuredClone(DEF),store.get("am.params")||{});
-let D={general:[],participant:[],source:{}},BASE=null;
+let P=Object.assign(structuredClone(DEF),store.get("am.params")||{});P.views=P.views||{};
+let D={general:[],participant:[],reponses:[],source:{}},BASE=null,GROUPS=[],ANS=new Map();
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2600)};
 const rembSet=()=>new Set(P.remb.split(",").map(norm).filter(Boolean));
 function statut(d){if(rembSet().has(norm(d.modele)))return d.reste>0?["À verser","s-pay"]:["Versé","s-ok"];if(!d.total)return["Gratuit","s-free"];if(d.reste<=0)return["Réglé","s-ok"];if(d.regle>0)return["Partiel","s-mid"];return["À régler","s-bad"]}
@@ -208,7 +225,7 @@ const opts=(el,vals,all)=>{const cur=el.value;el.innerHTML=`<option value="">${a
 const uniq=a=>[...new Set(a.filter(v=>v!=null&&v!==""))].sort((a,b)=>String(a).localeCompare(String(b),"fr"));
 
 function filtersInit(){const G=D.general;opts($("#dYear"),uniq(G.map(d=>d.date?.slice(0,4))).reverse(),"Toutes");opts($("#dModel"),uniq(G.map(d=>d.modele)),"Tous");opts($("#tModel"),uniq(G.map(d=>d.modele)),"Tous");opts($("#tEtat"),uniq(G.map(d=>d.etat)),"Tous");
- const s=D.source||{};$("#src").textContent=`Données : ${s.general||"—"} · ${s.participant||"—"}${s.date?" · importées le "+fdate(s.date):""}`}
+ const s=D.source||{};$("#src").textContent=`Données : ${s.general||"—"} · ${s.participant||"—"}${s.pdf?" · "+s.pdf:""}${s.date?" · importées le "+fdate(s.date):""}`}
 
 function dash(){
  const y=$("#dYear").value,m=$("#dModel").value;
@@ -243,11 +260,77 @@ function table(){
  const by={};for(const d of G)(by[d.libelle||"—"]??={l:d.libelle||"—",m:d.modele,c:d.categorie,a:[]}).a.push(d);
  const L=Object.values(by).sort((a,b)=>(b.a.map(d=>d.date).sort().pop()||"").localeCompare(a.a.map(d=>d.date).sort().pop()||""));
  const s=(a,k)=>a.reduce((x,d)=>x+(+d[k]||0),0);
- $("#plist").innerHTML=L.length?L.map(g=>{const t=s(g.a,"total"),o=s(g.a,"reste"),ins=s(g.a,"inscrits");
+ GROUPS=L;
+ $("#plist").innerHTML=L.length?L.map((g,gi)=>{const t=s(g.a,"total"),o=s(g.a,"reste"),ins=s(g.a,"inscrits");
   const body=g.a.sort((a,b)=>String(a.nom).localeCompare(String(b.nom),"fr")).map(d=>{const st=statut(d);const pp=(parts[d.n]||[]).sort((a,b)=>({OD:0}[a.lien]??1)-({OD:0}[b.lien]??1));
    return`<tr class="${d.reste>0&&isOld(d)&&!isRemb(d)?"old":""}"><td>${esc(d.n)}</td><td><b>${esc(d.nom)} ${esc(d.prenom)}</b></td><td>${esc(d.etat)}</td><td style="white-space:nowrap">${fdate(d.date)}</td><td class="num">${int(d.inscrits)}</td><td class="num">${eur(d.total)}</td><td class="num">${eur(d.regle)}</td><td class="num">${d.reste?`<b>${eur(d.reste)}</b>`:eur(0)}</td><td><span class="tag ${st[1]}">${st[0]}</span></td><td>${esc(d.mode||"")}</td></tr>`+pp.map(p=>`<tr class="pp"><td></td><td>${esc(p.nomP)} ${esc(p.prenomP)}</td><td>${esc(p.lien)}</td><td>${p.age!=null?esc(p.age)+" ans":""}</td><td colspan="3">${esc(p.tarif||"")}</td><td class="num">${p.montant?eur(p.montant):""}</td><td colspan="2"></td></tr>`).join("")}).join("");
-  return`<details class="prest"><summary><span class="nm">${esc(g.l)}<small>${esc([g.m,g.c].filter(Boolean).join(" · "))}</small></span><span class="m">${int(g.a.length)}<small>dossiers</small></span><span class="m x">${int(ins)}<small>inscrits</small></span><span class="m x">${eur(t)}<small>total</small></span><span class="m x">${eur(t-o)}<small>réglé</small></span><span class="m">${o>0?`<span class="tag s-bad">${eur(o)}</span>`:`<span class="tag s-ok">soldé</span>`}<small>reste</small></span></summary><div class="in scroll"><table><thead><tr><th>N°</th><th>Agent · participants</th><th>État · lien</th><th>Date · âge</th><th class="num">Inscrits</th><th class="num">Total</th><th class="num">Réglé</th><th class="num">Reste</th><th>Statut</th><th>Règlement</th></tr></thead><tbody>${body}</tbody></table></div></details>`}).join(""):`<div class="empty">Aucun dossier ne correspond. Modifie la recherche ou les filtres.</div>`;
+  return`<details class="prest"><summary><span class="nm">${esc(g.l)}<small>${esc([g.m,g.c].filter(Boolean).join(" · "))}</small></span><span class="m">${int(g.a.length)}<small>dossiers</small></span><span class="m x">${int(ins)}<small>inscrits</small></span><span class="m x">${eur(t)}<small>total</small></span><span class="m x">${eur(t-o)}<small>réglé</small></span><span class="m">${o>0?`<span class="tag s-bad">${eur(o)}</span>`:`<span class="tag s-ok">soldé</span>`}<small>reste</small></span></summary><div class="in"><div class="piv" data-g="${gi}"></div><div class="scroll"><table><thead><tr><th>N°</th><th>Agent · participants</th><th>État · lien</th><th>Date · âge</th><th class="num">Inscrits</th><th class="num">Total</th><th class="num">Réglé</th><th class="num">Reste</th><th>Statut</th><th>Règlement</th></tr></thead><tbody>${body}</tbody></table></div></div></details>`}).join(""):`<div class="empty">Aucun dossier ne correspond. Modifie la recherche ou les filtres.</div>`;
+ document.querySelectorAll("#plist .piv").forEach(pivot);
 }
+
+const kidSet=()=>new Set(P.kids.split(",").map(norm).filter(Boolean));
+const tranches=()=>P.ages.split(",").map(t=>t.match(/(\d+)\D+(\d+)/)).filter(Boolean).map(m=>[+m[1],+m[2]]);
+function personsOf(g){
+ const ns=new Set(g.a.map(d=>d.n)),seen=new Set(),out=[];
+ for(const p of D.participant)if(ns.has(p.n)){const k=p.n+"|"+norm(p.nomP+" "+p.prenomP);seen.add(k);out.push({...p,ans:ANS.get(k)||{}})}
+ for(const [k,ans] of ANS){const n=+k.split("|")[0];if(ns.has(n)&&!seen.has(k)){out.push({n,nomP:ans.__nom||"",prenomP:"",lien:"",age:null,tarif:"",ans})}}
+ return out}
+function pivot(box){
+ const g=GROUPS[+box.dataset.g];if(!g)return;
+ const ps=personsOf(g);
+ if(!ps.length){box.innerHTML=`<span class="nb">Pas de participants pour cette prestation : importe l'export par participant ou les fiches PDF pour voir la répartition.</span>`;return}
+ const qs=[...new Set(ps.flatMap(p=>Object.keys(p.ans).filter(k=>k!=="__nom")))];
+ const v=Object.assign({rows:"age",pop:"",q:""},P.views[g.l]||{});
+ const K=kidSet(),T=tranches(),isKid=p=>K.has(norm(p.lien));
+ const pop=ps.filter(p=>!v.pop||(v.pop==="e"?isKid(p):!isKid(p)));
+ const lab=p=>{if(v.rows==="age"){if(p.age==null||p.age==="")return"Âge inconnu";const t=T.find(([a,b])=>p.age>=a&&p.age<=b);return t?`${t[0]} à ${t[1]} ans`:"Autres âges"}
+  if(v.rows==="type")return isKid(p)?"Enfants":"Adultes";if(v.rows==="lien")return p.lien||"Non renseigné";if(v.rows==="tarif")return p.tarif||"Non renseigné";if(v.rows.startsWith("q:"))return p.ans[v.rows.slice(2)]||"Sans réponse";return"Tous"};
+ const rows={};for(const p of pop)(rows[lab(p)]??=[]).push(p);
+ const order=v.rows==="age"?[...T.map(([a,b])=>`${a} à ${b} ans`),"Autres âges","Âge inconnu"]:Object.keys(rows).sort((a,b)=>rows[b].length-rows[a].length);
+ const keys=order.filter(k=>rows[k]);
+ const yes=(arr,q)=>arr.filter(p=>norm(p.ans[q])==="oui").length;
+ const cell=(n,t)=>`<td class="num"><b>${int(n)}</b>${t?`<span class="pct">${Math.round(n/t*100)} %</span>`:""}</td>`;
+ const sel=(id,val,o)=>`<select data-k="${id}" aria-label="${id}">${o.map(([k,l])=>`<option value="${esc(k)}"${k===val?" selected":""}>${esc(l)}</option>`).join("")}</select>`;
+ box.innerHTML=`<div class="ctrl"><label class="f">Regrouper par${sel("rows",v.rows,[["age","Tranche d'âge"],["type","Adultes / enfants"],["lien","Lien"],["tarif","Tarif"],...qs.map(q=>["q:"+q,"Réponse : "+q])])}</label><label class="f">Personnes${sel("pop",v.pop,[["","Tout le monde"],["e","Enfants seulement"],["a","Adultes seulement"]])}</label><span class="nb">${qs.length?`Réponses issues des fiches PDF pour ${int(ps.filter(p=>Object.keys(p.ans).length>1||Object.keys(p.ans).length&&!p.ans.__nom).length)} personnes.`:"Importe les fiches PDF pour compter les réponses (activités, goûter, repas…)."}</span></div>
+ <div class="scroll"><table><thead><tr><th>${esc({age:"Tranche d'âge",type:"Groupe",lien:"Lien",tarif:"Tarif"}[v.rows]||"Réponse")}</th><th class="num">Personnes</th>${qs.map(q=>`<th class="num">${esc((t=>t.charAt(0).toUpperCase()+t.slice(1))(q.replace(/^Participation (aux?|au) /i,"").replace(/\s*\?$/,"")))} (oui)</th>`).join("")}</tr></thead>
+ <tbody>${keys.map(k=>`<tr><td>${esc(k)}</td>${cell(rows[k].length)}${qs.map(q=>cell(yes(rows[k],q),rows[k].length)).join("")}</tr>`).join("")}</tbody>
+ <tfoot><tr><td>Total</td>${cell(pop.length)}${qs.map(q=>cell(yes(pop,q),pop.length)).join("")}</tr></tfoot></table></div>`;
+ box.querySelectorAll("select").forEach(s=>s.addEventListener("change",()=>{P.views[g.l]={...v,[s.dataset.k]:s.value};store.set("am.params",P);pivot(box)}));
+}
+
+async function readPdfs(files){
+ const rep=$("#rPdf");
+ if(!window.pdfjsLib){rep.innerHTML=`<span class="e">La bibliothèque de lecture PDF n'a pas pu se charger. Vérifie la connexion puis recharge la page.</span>`;return}
+ rep.innerHTML=`<span>Lecture de ${files.length} fichier${files.length>1?"s":""}…</span>`;
+ const found=[];let fiches=new Set(),pages=0,prest=new Set();
+ try{for(const f of files){
+  const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+  let cur=null,who=null;
+  for(let i=1;i<=pdf.numPages;i++){pages++;
+   const tc=await (await pdf.getPage(i)).getTextContent();
+   const lines={};for(const it of tc.items){if(!it.str.trim())continue;const y=Math.round(it.transform[5]/2);(lines[y]??=[]).push(it)}
+   for(const y of Object.keys(lines).sort((a,b)=>b-a)){
+    const its=lines[y].sort((a,b)=>a.transform[4]-b.transform[4]).map(t=>t.str.trim()).filter(Boolean),txt=its.join(" ");
+    let m;
+    if(m=txt.match(/attribution N°\s*(\d+)/i)){if(+m[1]!==cur){cur=+m[1];who=null}fiches.add(cur);continue}
+    if(m=txt.match(/^Prestation\s*:\s*N°\s*:\s*\d+\s*-\s*[^-]+-\s*(.+)$/i)){prest.add(m[1].trim());continue}
+    if(m=txt.match(/R[ée]ponses aux questions pour\s+(.+)$/i)){who=m[1].trim();continue}
+    if(cur==null||!who)continue;
+    const qi=its.findIndex(t=>/\?$/.test(t));
+    if(qi<0||/^Question/i.test(its[0]))continue;
+    const q=its.slice(0,qi+1).join(" ").replace(/\s+\?$/," ?"),a=its.slice(qi+1).join(" ").trim();
+    found.push({n:cur,nom:who,question:q,reponse:a});
+   }}
+ }}catch(err){rep.innerHTML=`<span class="e">PDF illisible : ${esc(err.message)}</span>`;return}
+ if(!fiches.size){rep.innerHTML=`<span class="e">Aucune fiche « Dossier d'inscription ou d'attribution » trouvée dans ce PDF.</span>`;return}
+ D.reponses=(D.reponses||[]).filter(r=>!fiches.has(r.n)).concat(found);
+ D.source={...D.source,pdf:files.map(f=>f.name).join(", ")};store.set("am.data",D);buildAns();
+ const pk=new Set(D.participant.map(p=>p.n+"|"+norm(p.nomP+" "+p.prenomP)));
+ const people=new Set(found.map(r=>r.n+"|"+norm(r.nom))),miss=[...people].filter(k=>!pk.has(k)).length;
+ rep.innerHTML=`<span class="g">${int(fiches.size)} fiches lues (${pages} pages) : ${int(people.size)} personnes, ${int(found.length)} réponses.</span><span>${[...prest].map(esc).join(" · ")}</span>`+(miss?`<span class="w">${miss} personne${miss>1?"s":""} absente${miss>1?"s":""} de l'export par participant : leurs réponses comptent, sans âge ni lien.</span>`:"")+(found.some(r=>!r.reponse)?`<span class="w">${found.filter(r=>!r.reponse).length} question${found.filter(r=>!r.reponse).length>1?"s":""} sans réponse dans les fiches.</span>`:"");
+ refresh();toast("Fiches PDF importées");
+}
+function buildAns(){ANS=new Map();for(const r of D.reponses||[]){const k=r.n+"|"+norm(r.nom);const o=ANS.get(k)||{__nom:r.nom};o[r.question]=r.reponse;ANS.set(k,o)}}
 
 function readFile(file,kind){
  const rep=$(kind==="general"?"#rGeneral":"#rParticipant");
@@ -278,34 +361,35 @@ function readFile(file,kind){
 function preview(kind){const spec=P.cols[kind],r=D[kind].slice(0,6);$("#preview").innerHTML=`<caption style="text-align:left;color:var(--mute);font-size:13px;padding-bottom:6px">${esc(LBL[kind])} · ${int(D[kind].length)} lignes (6 premières)</caption><thead><tr>${spec.map(c=>`<th>${esc(c[1])}</th>`).join("")}</tr></thead><tbody>${r.map(o=>`<tr>${spec.map(c=>`<td${c[2]==="nombre"?' class="num"':""}>${esc(c[2]==="date"?fdate(o[c[0]]):o[c[0]])}</td>`).join("")}</tr>`).join("")}</tbody>`}
 
 function params(){
- $("#pOld").value=P.old;$("#pMin").value=P.min;$("#pRemb").value=P.remb;$("#pZero").checked=P.zero;
+ $("#pAges").value=P.ages;$("#pKids").value=P.kids;$("#pOld").value=P.old;$("#pMin").value=P.min;$("#pRemb").value=P.remb;$("#pZero").checked=P.zero;
  $("#pTables").innerHTML=Object.keys(P.cols).map(kind=>`<div class="panel" style="margin-bottom:20px"><h3>${esc(LBL[kind])}</h3><div class="scroll"><table class="pset" data-kind="${kind}"><thead><tr><th>Colonne attendue</th><th>Alias acceptés</th><th>Type</th><th>Obligatoire</th></tr></thead><tbody>${P.cols[kind].map((c,i)=>`<tr data-i="${i}"><td><input type="text" id="c-${kind}-${i}" value="${esc(c[1])}" aria-label="Colonne ${esc(c[1])}"></td><td><input type="text" id="a-${kind}-${i}" value="${esc(c[4])}" aria-label="Alias ${esc(c[1])}"></td><td><select id="t-${kind}-${i}">${["texte","nombre","date"].map(t=>`<option${t===c[2]?" selected":""}>${t}</option>`).join("")}</select></td><td><label class="chk"><input type="checkbox" id="r-${kind}-${i}"${c[3]?" checked":""}${c[0]==="n"?" disabled":""}>obligatoire</label></td></tr>`).join("")}</tbody></table></div></div>`).join("");
 }
 function saveParams(){
- P.old=Math.max(0,+$("#pOld").value||0);P.min=Math.max(0,+$("#pMin").value||0);P.remb=$("#pRemb").value;P.zero=$("#pZero").checked;
+ P.old=Math.max(0,+$("#pOld").value||0);P.min=Math.max(0,+$("#pMin").value||0);P.remb=$("#pRemb").value;P.zero=$("#pZero").checked;P.ages=$("#pAges").value;P.kids=$("#pKids").value;
  for(const kind of Object.keys(P.cols))P.cols[kind]=P.cols[kind].map((c,i)=>[c[0],$(`#c-${kind}-${i}`).value.trim()||c[1],$(`#t-${kind}-${i}`).value,c[0]==="n"?1:+$(`#r-${kind}-${i}`).checked,$(`#a-${kind}-${i}`).value]);
  store.set("am.params",P);refresh();toast("Paramétrage enregistré");
 }
 function csv(){const H=["N° dossier","Prestation","Modèle","État","Date","Nom","Prénom","Inscrits","Total","Réglé","Reste","Statut","Règlement"];const q=v=>{v=String(v??"");return/[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
  return[H,...lastRows.map(d=>[d.n,d.libelle,d.modele,d.etat,fdate(d.date),d.nom,d.prenom,d.inscrits,String(d.total??"").replace(".",","),String(d.regle??"").replace(".",","),String(d.reste??"").replace(".",","),statut(d)[0],d.mode])].map(r=>r.map(q).join(";")).join("\n")}
 
-function refresh(){filtersInit();dash();table()}
+function refresh(){buildAns();filtersInit();dash();table()}
 const TABS=["tableau-de-bord","prestations","import","parametrage"];
 function route(){window.scrollTo(0,0);const t=TABS.includes(location.hash.slice(1))?location.hash.slice(1):"tableau-de-bord";for(const id of TABS)$("#v-"+id).hidden=id!==t;document.querySelectorAll("nav a").forEach(a=>a.toggleAttribute("aria-current",a.dataset.t===t)&&a.setAttribute("aria-current","page"))}
 window.addEventListener("hashchange",route);
 for(const id of["dYear","dModel"])$("#"+id).addEventListener("change",dash);
 for(const id of["q","tModel","tEtat","tReste"])$("#"+id).addEventListener("input",table);
 $("#copyCsv").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(csv());toast(`${lastRows.length} dossiers copiés, à coller dans Excel ou Sheets`)}catch(e){toast("Copie refusée par le navigateur")}});
+const take=(fl,kind)=>{const a=[...fl];if(!a.length)return;kind==="pdf"?readPdfs(a.filter(f=>/\.pdf$/i.test(f.name))):readFile(a[0],kind)};
 for(const z of document.querySelectorAll(".drop")){const kind=z.dataset.kind,inp=z.querySelector("input");
- inp.addEventListener("change",()=>inp.files[0]&&readFile(inp.files[0],kind));
+ inp.addEventListener("change",()=>take(inp.files,kind));
  z.addEventListener("dragover",e=>{e.preventDefault();z.classList.add("over")});z.addEventListener("dragleave",()=>z.classList.remove("over"));
- z.addEventListener("drop",e=>{e.preventDefault();z.classList.remove("over");const f=e.dataTransfer.files[0];if(f)readFile(f,kind)})}
+ z.addEventListener("drop",e=>{e.preventDefault();z.classList.remove("over");take(e.dataTransfer.files,kind)})}
 $("#pSave").addEventListener("click",saveParams);
 $("#pReset").addEventListener("click",()=>{P=structuredClone(DEF);store.set("am.params",P);params();refresh();toast("Valeurs d'origine rétablies")});
 $("#resetData").addEventListener("click",()=>{if(!BASE){toast("Exports d'origine indisponibles ici");return}D=structuredClone(BASE);store.set("am.data",null);refresh();preview("general");toast("Exports du 29/11/2026 rechargés")});
 route();params();
 const saved=store.get("am.data");
-fetch("data.json").then(r=>r.ok?r.json():null).catch(()=>null).then(j=>{BASE=j;$("#resetData").hidden=!j;D=saved&&saved.general?saved:(j||D);if(!D.general.length){$("#finding").textContent="Importe tes exports pour commencer";$("#findsub").textContent="Va dans l'onglet Import de données et dépose les deux fichiers du site.";}refresh();if(D.general.length)preview("general")});
+fetch("data.json").then(r=>r.ok?r.json():null).catch(()=>null).then(j=>{BASE=j;$("#resetData").hidden=!j;D=saved&&saved.general?saved:(j||D);D.reponses=D.reponses||[];if(!D.general.length){$("#finding").textContent="Importe tes exports pour commencer";$("#findsub").textContent="Va dans l'onglet Import de données et dépose les deux fichiers du site.";}refresh();if(D.general.length)preview("general")});
 }
 </script>
 </body>
